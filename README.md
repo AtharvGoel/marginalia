@@ -144,3 +144,7 @@ Windows GitHub Actions run on pushes and pull requests. To publish a stable rele
 See [architecture](docs/ARCHITECTURE.md) for implementation details.
 
 Source is publicly viewable on GitHub. It remains all rights reserved pending the owner's license decision.
+
+## Local Windows builds
+
+The cleanup step requires PowerShell 7 (pwsh.exe) on PATH. After a successful npm run dist, cleanup keeps the current versioned installer and win-unpacked/ in release/. Keep personal files elsewhere. Unexpected files or linked cleanup targets stop cleanup for review. To repeat installer tests, rebuild the validation installers first.
