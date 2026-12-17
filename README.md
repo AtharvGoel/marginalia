@@ -1,4 +1,6 @@
-# Marginalia — 0.4.1
+# Marginalia
+
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-x64-37553e?style=for-the-badge)](https://github.com/AtharvGoel/marginalia/releases/latest/download/Marginalia-Setup-x64.exe) · [All releases](https://github.com/AtharvGoel/marginalia/releases)
 
 An offline Windows desktop reader for DRM-free, reflowable EPUB books.
 
@@ -6,7 +8,7 @@ An offline Windows desktop reader for DRM-free, reflowable EPUB books.
 
 ## Install or uninstall
 
-Open `release/Marginalia Setup 0.4.1.exe` to install on Windows 11 x64. Packaged apps do not need Node.js installed.
+[Download the installer](https://github.com/AtharvGoel/marginalia/releases/latest/download/Marginalia-Setup-x64.exe) and run it on Windows 11 x64. Packaged apps do not need Node.js installed.
 
 To uninstall:
 - Open **Windows Settings → Apps → Installed apps → Marginalia → Uninstall**, or
@@ -137,7 +139,7 @@ npm run dist
 
 Desktop tests use generated EPUB content and isolated temporary data/profile folders. Installer tests use a separate app identity. See [validation](docs/VALIDATION.md) for exact coverage and remaining limits.
 
-Windows GitHub Actions run on pushes and pull requests. A separate packaging workflow produces an installer artifact on manual invocation or version tags. Build outputs, personal EPUBs, and reading data are excluded from Git.
+Windows GitHub Actions run on pushes and pull requests. To publish a stable release, update the version in package.json and package-lock.json, commit it, then push a matching vMAJOR.MINOR.PATCH tag. The Windows workflow tests the app and installer before publishing a GitHub Release with generated notes and the Windows download. Manual runs produce a test artifact only. Build outputs, personal EPUBs, and reading data are excluded from Git.
 
 See [architecture](docs/ARCHITECTURE.md) for implementation details.
 
