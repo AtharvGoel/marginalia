@@ -48,7 +48,7 @@ else {
     handle('preferences:migrate', value => library.migratePreferences(value));
     handle('preferences:set', value => library.setPreferences(value));
     win = new BrowserWindow({
-      width:1280,height:850,minWidth:820,minHeight:600,backgroundColor:'#f5f3ed',title:'Marginalia',icon:path.join(__dirname,'../branding/icon.png'),
+      width:1280,height:850,minWidth:820,minHeight:600,backgroundColor:'#f5f3ed',title:'Marginalia',icon:path.join(__dirname,'../branding/icon.ico'),
       webPreferences:{ preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true },
     });
     handle('window:fullscreen:toggle',()=>{win.setFullScreen(!win.isFullScreen());});

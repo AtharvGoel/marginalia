@@ -20,9 +20,7 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "epubjs": "0.3.93",
-    "jszip": "3.10.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "jszip": "3.10.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
@@ -34,7 +32,9 @@
     "electron-builder": "^26.0.12",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
-    "wait-on": "^8.0.2"
+    "wait-on": "^8.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "build": {
     "appId": "com.atharvgoel.epubreader",
@@ -47,7 +47,8 @@
       "electron/**/*",
       "package.json",
       "shared/**/*",
-      "branding/**/*"
+      "branding/icon.ico",
+      "!node_modules/epubjs/{dist,documentation,examples,src,types}/**/*"
     ],
     "win": {
       "target": "nsis",
@@ -62,7 +63,12 @@
       "createDesktopShortcut": true,
       "runAfterFinish": false,
       "shortcutName": "Marginalia"
-    }
+    },
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "hi"
+    ]
   },
   "overrides": {
     "minimatch": "11.0.1",

@@ -7,6 +7,8 @@ const { setTimeout: wait } = require('node:timers/promises');
 const { fixture } = require('./fixture.cjs');
 const seconds = Number(process.env.READING_SECONDS || 60);
 if (!Number.isInteger(seconds) || seconds < 10) throw Error('Use at least 10 seconds');
+const batches=Number(process.env.TURN_BATCHES || 1);
+if(!Number.isInteger(batches)||batches<1)throw Error('Use one or more page-turn batches');
 const executablePath = path.resolve(process.env.EPUB_TEST_EXECUTABLE || 'release/win-unpacked/Marginalia.exe');
 
 async function telemetry() {
@@ -16,10 +18,14 @@ async function telemetry() {
  $gpu = (Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples |
    Where-Object { $_.InstanceName -match "^pid_($ids)_" -and $_.Status -le 1 } |
    Measure-Object CookedValue -Maximum
- [pscustomobject]@{online=$battery.PowerOnline; capacity=$battery.RemainingCapacity; discharge=$(if ($battery.DischargeRate -gt 0 -and $battery.DischargeRate -lt 2147483647) { $battery.DischargeRate }); peakEngine=$gpu.Maximum} | ConvertTo-Json -Compress`;
+ [pscustomobject]@{timeMs=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); online=$battery.PowerOnline; capacity=$battery.RemainingCapacity; discharge=$(if ($battery.DischargeRate -gt 0 -and $battery.DischargeRate -lt 2147483647) { $battery.DischargeRate }); peakEngine=$gpu.Maximum} | ConvertTo-Json -Compress`;
  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile','-Command',script],
   {windowsHide:true,env:{...process.env,BENCH_EXE:executablePath}}, (err,out)=>{
-   try {resolve(JSON.parse(out));} catch {resolve(null);}
+   try {
+    const sample=JSON.parse(out);
+    if(!Number.isFinite(sample.discharge))sample.discharge=null;
+    resolve(sample);
+   } catch {resolve(null);}
   }));
 }
 async function run(){
@@ -75,14 +81,16 @@ async function run(){
    console.log('Renderer heap bytes', (await cdp.send('Runtime.getHeapUsage')).usedSize);
   };
   await heap();
-  await sample('turns',15,async()=>{
-   for(let i=0;i<40;i++){
-    await page.getByRole('button',{name:i%2?'← Previous':'Next →',exact:true}).click();
-    await wait(300);
-   }
-  });
-  await wait(1000);
-  await heap();
+  for(let batch=0;batch<batches;batch++){
+   await sample('turns',15,async()=>{
+    for(let i=0;i<40;i++){
+     await page.getByRole('button',{name:i%2?'← Previous':'Next →',exact:true}).click();
+     await wait(300);
+    }
+   });
+   await wait(1000);
+   await heap();
+  }
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
   await wait(2000);
   await sample('minimized',10);

@@ -145,6 +145,8 @@ See [architecture](docs/ARCHITECTURE.md) for implementation details.
 
 Source is publicly viewable on GitHub. It remains all rights reserved pending the owner's license decision.
 
+See [Windows performance measurements](docs/PERFORMANCE.md) for the benchmark results and how to repeat them with `npm run perf`.
+
 ## Local Windows builds
 
 The cleanup step requires PowerShell 7 (pwsh.exe) on PATH. After a successful npm run dist, cleanup keeps the current versioned installer and win-unpacked/ in release/. Keep personal files elsewhere. Unexpected files or linked cleanup targets stop cleanup for review. To repeat installer tests, rebuild the validation installers first.

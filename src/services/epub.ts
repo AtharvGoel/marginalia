@@ -26,6 +26,21 @@ export class EpubSession{
  private disposed=false;
  private ready=false;
  private searchGeneration=0;
+ private lifetime=new AbortController();
+ private waitForVisibility(){
+  if(!document.hidden||this.disposed)return Promise.resolve();
+  return new Promise<void>(resolve=>{
+   const signal=this.lifetime.signal;
+   const resume=()=>{
+    if(document.hidden&&!signal.aborted)return;
+    document.removeEventListener('visibilitychange',resume);
+    signal.removeEventListener('abort',resume);
+    resolve();
+   };
+   document.addEventListener('visibilitychange',resume);
+   signal.addEventListener('abort',resume);
+  });
+ }
  private lastCfi?:string;
  private acceptLocations=false;
  private activate=()=>{this.acceptLocations=true;};
@@ -60,7 +75,10 @@ export class EpubSession{
   return next;
  }
  async open(bytes:Uint8Array,host:HTMLElement,entry:Entry,preferences:Preferences){
-  const book=ePub(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)as ArrayBuffer);
+  // IPC delivers a private copy. Keep the original buffer when the view spans it.
+  const data=bytes.buffer instanceof ArrayBuffer && bytes.byteOffset===0 && bytes.byteLength===bytes.buffer.byteLength
+   ? bytes.buffer : bytes.slice().buffer;
+  const book=ePub(data);
   book.spine.hooks.content.register((document:Document)=>sanitizeDocument(document,true));
   this.book=book;this.host=host;this.lastCfi=entry.location;this.preferences=preferences;
   host.addEventListener('wheel',this.activate,{capture:true,passive:true});
@@ -157,10 +175,13 @@ export class EpubSession{
    this.callbacks.selected({cfi,text,x:frameBox.left+Math.max(0,box.left),y:frameBox.top+box.bottom});
   });
   this.applyAnnotations();
+  let reportedCfi:string|undefined;
   r.on('relocated',(location:{start:{cfi:string;href:string}})=>{
    if(this.disposed||this.rendition!==r)return;
    if(this.acceptLocations)this.callbacks.selected(null);
    if(this.acceptLocations||!this.lastCfi)this.lastCfi=location.start.cfi;
+   if(reportedCfi===this.lastCfi)return;
+   reportedCfi=this.lastCfi;
    const currentHref=this.book?.spine.get(this.lastCfi)?.href||location.start.href;
    const found=this.toc.find(chapter=>chapter.href.split('#')[0]===currentHref.split('#')[0]);
    this.callbacks.relocated(this.lastCfi,found?.label.trim()||'Reading',found?.href||currentHref);
@@ -209,14 +230,25 @@ export class EpubSession{
   if(!book||this.disposed||text.trim().length<2)return[];
   const sections:Section[]=[],matches:Match[]=[];
   book.spine.each((section:Section)=>sections.push(section));
+  const query=text.trim();
   for(const section of sections){
+   if(document.hidden)await this.waitForVisibility();
    if(this.disposed||token!==this.searchGeneration)return[];
-   await section.load(book.load.bind(book));
-   if(this.disposed||token!==this.searchGeneration)return[];
-   matches.push(...section.find(text.trim())as unknown as Match[]);
+   // Use an independent Section for uncached chapters. Navigation may load
+   // the same chapter while search is waiting for the archive.
+   const SectionClass=section.constructor as new(item:Section,hooks:Section['hooks'])=>Section;
+   const scan=section.contents?section:new SectionClass(section,section.hooks);
+   try{
+    if(scan!==section)await scan.load(book.load.bind(book));
+    if(this.disposed||token!==this.searchGeneration)return[];
+    const found=scan.find(query) as unknown as Match[];
+    matches.push(...found.slice(0,100-matches.length));
+   }finally{
+    if(scan!==section)scan.unload();
+   }
    if(matches.length>=100)break;
   }
   return matches.slice(0,100);
  }
- destroy(){this.host?.removeEventListener('wheel',this.activate,true);this.host?.removeEventListener('pointerdown',this.activate,true);this.disposed=true;this.searchGeneration++;this.book?.destroy();}
+ destroy(){this.host?.removeEventListener('wheel',this.activate,true);this.host?.removeEventListener('pointerdown',this.activate,true);this.disposed=true;this.lifetime.abort();this.searchGeneration++;this.book?.destroy();}
 }
