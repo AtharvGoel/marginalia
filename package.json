@@ -6,6 +6,7 @@
   "author": "Atharv Goel",
   "main": "electron/main.cjs",
   "scripts": {
+    "perf": "node tests/performance.cjs",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron . --dev\"",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",

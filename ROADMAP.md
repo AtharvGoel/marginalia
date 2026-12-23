@@ -164,7 +164,7 @@ Implemented: selecting a passage offers multiple highlight colours, a note actio
 
 ## Architecture decisions — Explore
 
-- Keep Electron for now. Compare a small Tauri build only if measured installation size, memory use, or another concrete requirement justifies it.
+- Phase 3 — Build a small Tauri/WebView2 prototype with the same React reader and sample book. Compare download and installed sizes (including shared runtime requirements), startup, opening, idle and page-turn CPU/GPU, memory growth and unplugged battery use against Electron. Check offline use, annotations, accessibility and migration cost before deciding whether to switch.
 - Keep the rendering adapter replaceable; assess another EPUB engine if compatibility tests reveal limitations.
 
 ## Explicitly outside current scope
