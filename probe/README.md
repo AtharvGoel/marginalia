@@ -10,7 +10,7 @@ Use Node 22.12 or newer, WebView2, Rust stable x64 MSVC and Visual Studio C++ Bu
 npm ci --ignore-scripts
 npm run build
 node probe/prepare.cjs
-cargo build --manifest-path probe/Cargo.toml
+cargo build --locked --manifest-path probe/Cargo.toml
 node probe/check.cjs --tauri
 ```
 
@@ -28,3 +28,7 @@ node probe/check.cjs
 ```
 
 Local WebView2 159.0.4402.78 passed chapter rendering, image loading, page turns, page-two restoration, mouse selection, a yellow highlight with a note, font and scroll reflow, second-chapter restoration and returning to the passage after reload. This covers a generated reflowable EPUB and page reloads. It does not establish pixel parity across devices or persistence through a real library migration.
+
+## Visual check
+
+The probe captures the highlighted passage before leaving the first chapter and after reloading the second chapter and returning via Notes. It checks the marker position against the paragraph, then compares the two cropped images for size, visible yellow coverage and text differences. It allows two pixels of rounding and small antialiasing differences. Inspect before.png, after.png and reflow.png in test-results or the workflow artifacts. Each run establishes its own reference, so this detects changes during restoration, not general UI changes across releases.

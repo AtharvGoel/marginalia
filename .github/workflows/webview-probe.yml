@@ -19,7 +19,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node probe/prepare.cjs
-      - run: cargo build --manifest-path probe/Cargo.toml --quiet
+      - run: cargo build --locked --manifest-path probe/Cargo.toml --quiet
       - run: node probe/check.cjs --tauri
       - uses: actions/upload-artifact@v4
         if: always()
