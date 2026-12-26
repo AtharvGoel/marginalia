@@ -5,19 +5,23 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const tauri=process.argv.includes('--tauri');
 (async()=>{
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'marginalia-webview-'));
+ const server=require('node:net').createServer();
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const {port}=server.address();
+ await new Promise(resolve=>server.close(resolve));
  const child=spawn(tauri?'probe/target/debug/marginalia-probe.exe':'powershell.exe',
   tauri?[]:['-NoProfile','-STA','-Command',await fs.readFile('probe/host.ps1','utf8').then(s=>s.replace('$PSScriptRoot',"(Resolve-Path 'probe').Path"))],
   {windowsHide:true,stdio:'inherit',env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
-   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0'}});
+   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port}});
  let browser,page;
  try {
-  let port;
-  for(let i=0;i<150&&!port&&child.exitCode===null;i++){
+  const endpoint='http://127.0.0.1:'+port;
+  for(let i=0;i<200&&child.exitCode===null;i++){
+   if(await fetch(endpoint+'/json/version').then(r=>r.ok).catch(()=>false))break;
    await sleep(200);
-   port=Number((await fs.readFile(path.join(profile,'EBWebView','DevToolsActivePort'),'utf8').catch(()=>'' )).split('\n')[0]);
   }
-  if(!port)throw Error('WebView2 did not start');
-  browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
+  if(child.exitCode!==null)throw Error('Host exited with '+child.exitCode);
+  browser=await chromium.connectOverCDP(endpoint);
   const context=browser.contexts()[0];
   page=context.pages()[0]||await context.waitForEvent('page',{timeout:10000});
   page.setDefaultTimeout(9000);
