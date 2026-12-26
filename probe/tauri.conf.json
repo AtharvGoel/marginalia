@@ -1,0 +1,10 @@
+{
+  "productName": "Marginalia Probe",
+  "version": "0.1.0",
+  "identifier": "com.marginalia.webviewprobe",
+  "build": { "frontendDist": "../test-results/site" },
+  "app": {
+    "windows": [{ "title": "Marginalia WebView2 test", "width": 1200, "height": 800 }]
+  },
+  "bundle": { "active": false, "icon": ["../branding/icon.ico"] }
+}

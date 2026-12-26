@@ -1,0 +1,30 @@
+name: Tauri WebView2 experiment
+on:
+  push:
+    branches: [experiment/tauri]
+    paths: ['probe/**', 'src/**', '.github/workflows/webview-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node probe/prepare.cjs
+      - run: cargo build --manifest-path probe/Cargo.toml --quiet
+      - run: node probe/check.cjs --tauri
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-checks
+          path: |
+            test-results/*.png
+            probe/Cargo.lock
