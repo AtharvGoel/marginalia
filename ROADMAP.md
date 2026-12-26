@@ -147,6 +147,11 @@ Implemented: selecting a passage offers multiple highlight colours, a note actio
 - In-app backup/export and restore with conflict handling.
 
 
+## Reading aloud and voice commands — Planned
+
+- Read the book or a selected passage aloud with play, pause, resume, voice and speed controls. Prefer offline voices where available.
+- Offer optional voice commands for page turns, chapter navigation and narration controls. Make microphone activation explicit and show when listening.
+
 ## Accessibility and reliability — Planned
 
 - Screen-reader review, complete keyboard navigation, and high-contrast review.
