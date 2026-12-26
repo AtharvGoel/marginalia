@@ -36,6 +36,9 @@ const tauri=process.argv.includes('--tauri');
   const position=()=>page.evaluate(async()=>(await window.reader.list())[0].location);
   const mark=page.locator('.marginalia-highlight');
   const aligned=async()=>{
+   await expect(page.locator('.loading')).toHaveCount(0);
+   await expect(mark).toBeInViewport();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
    await expect(mark).toBeVisible();
    await expect.poll(async()=>{
     const a=await mark.boundingBox(),b=await frame().locator('p').first().boundingBox();
