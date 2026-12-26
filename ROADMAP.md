@@ -175,3 +175,9 @@ Implemented: selecting a passage offers multiple highlight colours, a note actio
 ## Explicitly outside current scope
 
 DRM removal, accounts, subscriptions, cloud sync, PDF reading, and audiobook support.
+
+## Reading fonts and rendering decisions
+
+- Planned — Offer optional font downloads during installation. Show each font's download size and total space required. Leave all optional fonts unselected and support skipping downloads entirely. Preserve offline reading with available fonts.
+- Use the system Evergreen WebView2 runtime for the Tauri experiment. Avoid an app-specific version floor, a bundled fixed runtime and preview browser testing.
+- Test visible highlight alignment and passage restoration after layout changes. Keep progress tied to the EPUB location independently of displayed page numbers. Expand screenshot comparisons to the bookshelf and reader themes as the experiment matures.
