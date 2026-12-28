@@ -50,14 +50,24 @@ fn fullscreen(window: WebviewWindow, mode: &str) -> Result<bool, String> {
     }
     Ok(next)
 }
-#[tauri::command]
-fn search(text: String) -> Result<(), String> {
+fn search_url(text: &str) -> Result<url::Url, String> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 2000 {
         return Err("Select up to 2,000 characters.".into());
     }
     let mut url = url::Url::parse("https://www.google.com/search").unwrap();
     url.query_pairs_mut().append_pair("q", text);
+    Ok(url)
+}
+#[tauri::command]
+fn search(text: String) -> Result<(), String> {
+    let url = search_url(&text)?;
+    if cfg!(feature = "automation") {
+        if let Some(dir) = std::env::var_os("MARGINALIA_LAB_TEST") {
+            return std::fs::write(PathBuf::from(dir).join("search-url.txt"), url.as_str())
+                .map_err(|e| e.to_string());
+        }
+    }
     open::that(url.as_str()).map_err(|_| "Unable to open your default browser.".to_string())
 }
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -162,7 +172,11 @@ fn main() {
             } else {
                 None
             };
-            let base = test.clone().unwrap_or(app.path().app_local_data_dir()?);
+            let base = test.clone().unwrap_or(if cfg!(feature = "stable") {
+                app.path().local_data_dir()?.join("MarginaliaTauri")
+            } else {
+                app.path().app_local_data_dir()?
+            });
             let root = base.join("Library");
             std::fs::create_dir_all(&base)?;
             let file = std::fs::OpenOptions::new()
@@ -172,7 +186,15 @@ fn main() {
                 .truncate(false)
                 .open(base.join("instance.lock"))?;
             if file.try_lock().is_err() {
-                return Err("Marginalia is already running. Switch to the open window.".into());
+                if test.is_none() {
+                    rfd::MessageDialog::new()
+                        .set_title("Marginalia")
+                        .set_description(
+                            "Marginalia is already running. Switch to its open window.",
+                        )
+                        .show();
+                }
+                std::process::exit(0);
             }
             let source = if test.is_some() {
                 base.join("electron-source")
@@ -193,7 +215,11 @@ fn main() {
             });
             let mut builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-                    .title("Marginalia — Preview")
+                    .title(if cfg!(feature = "stable") {
+                        "Marginalia"
+                    } else {
+                        "Marginalia — Preview"
+                    })
                     .inner_size(1280., 850.)
                     .min_inner_size(820., 600.)
                     .data_directory(base.join("WebView"))
@@ -214,7 +240,7 @@ fn main() {
         .run(tauri::generate_context!());
     if let Err(e) = result {
         rfd::MessageDialog::new()
-            .set_title("Marginalia Lab")
+            .set_title("Marginalia")
             .set_description(e.to_string())
             .show();
     }

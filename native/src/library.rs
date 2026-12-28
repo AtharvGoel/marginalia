@@ -420,6 +420,32 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn large_shelf() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let mut lab = Library::open(d.path().into())?;
+        let tx = lab.db.transaction()?;
+        for n in 0..1000 {
+            let id = format!("{n:064x}");
+            tx.execute(
+                "INSERT INTO books VALUES(?,?,NULL)",
+                params![
+                    id,
+                    json!({"id":id,"title":format!("Example {n}"),"added":n,"bookmarks":[]})
+                        .to_string()
+                ],
+            )?;
+        }
+        tx.commit()?;
+        let all = lab.run("list", "", V::Null)?;
+        assert_eq!(all.as_array().unwrap().len(), 1000);
+        let id = all[999]["id"].as_str().unwrap();
+        assert_eq!(
+            lab.run("inspect", id, V::Null)?["entry"]["title"],
+            "Example 999"
+        );
+        Ok(())
+    }
+    #[test]
     fn electron_copy() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("copy");

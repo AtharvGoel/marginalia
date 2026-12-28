@@ -29,6 +29,7 @@ tempfile="3"
 
 [features]
 automation=[]
+stable=[]
 default=["custom-protocol"]
 custom-protocol=["tauri/custom-protocol"]
 
