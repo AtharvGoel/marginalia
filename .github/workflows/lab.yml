@@ -23,9 +23,10 @@ jobs:
       - run: node native/prepare.cjs
       - run: node native/fixture.cjs
       - run: cargo test --release --locked --manifest-path native/Cargo.toml --lib
-      - run: cargo build --release --locked --manifest-path native/Cargo.toml
+      - run: cargo build --release --features automation --locked --manifest-path native/Cargo.toml
       - run: node probe/check.cjs --native
       - run: node native/restart.cjs
+      - run: node native/migration.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -188,7 +188,7 @@ pub fn parse(file: &Path) -> Result<Book> {
 }
 pub fn store(root: &Path, b: &Book) -> Result<()> {
     let target = path(root, &b.id)?;
-    if target.exists() && content(&target)? == b.bytes {
+    if target.exists() && content(&target).is_ok_and(|data| data == b.bytes) {
         return Ok(());
     }
     let temp = target.with_extension(uuid::Uuid::new_v4().to_string());

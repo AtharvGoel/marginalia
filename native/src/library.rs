@@ -26,6 +26,17 @@ fn location(s: &str) -> Result<()> {
     );
     Ok(())
 }
+fn verify(db: &Connection) -> Result<()> {
+    ensure!(
+        db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))? == "ok",
+        "Library integrity check failed. Keep the original and restore a backup."
+    );
+    ensure!(
+        !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+        "Library contains orphaned records."
+    );
+    Ok(())
+}
 pub struct Library {
     db: Connection,
     root: PathBuf,
@@ -33,11 +44,29 @@ pub struct Library {
 impl Library {
     pub fn open(root: PathBuf) -> Result<Self> {
         fs::create_dir_all(root.join("books"))?;
-        let db = Connection::open(root.join("lab.sqlite"))?;
-        db.execute_batch("PRAGMA foreign_keys=ON;
+        let path = root.join("lab.sqlite");
+        let existing = path.exists();
+        let db = Connection::open(&path)?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        ensure!(
+            version <= 1,
+            "This library needs a newer Marginalia version."
+        );
+        verify(&db)?;
+        if existing && version < 1 {
+            let backups = root.join("backups");
+            fs::create_dir_all(&backups)?;
+            let file = backups.join(format!("schema-{version}-{}.sqlite", uuid::Uuid::new_v4()));
+            db.execute("VACUUM INTO ?1", [file.to_string_lossy().as_ref()])?;
+            verify(&Connection::open_with_flags(
+                file,
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?)?;
+        }
+        db.execute_batch("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;
  CREATE TABLE IF NOT EXISTS books(id TEXT PRIMARY KEY,entry TEXT NOT NULL,cover TEXT);
  CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,book TEXT REFERENCES books(id) ON DELETE CASCADE,cfi TEXT,record TEXT NOT NULL,UNIQUE(book,cfi));
- CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,prefs TEXT NOT NULL);")?;
+ CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,prefs TEXT NOT NULL); PRAGMA user_version=1; COMMIT;")?;
         Ok(Self { db, root })
     }
     fn rows(&self, query: &str, id: &str) -> Result<V> {
@@ -61,7 +90,13 @@ impl Library {
     }
     pub fn read(&self, id: &str) -> Result<Vec<u8>> {
         self.entry(id)?;
-        epub::content(&epub::path(&self.root, id)?)
+        let data=epub::content(&epub::path(&self.root,id)?).map_err(|_|anyhow::anyhow!("Book copy unavailable. Add the original EPUB again to repair it without losing notes."))?;
+        use sha2::{Digest, Sha256};
+        ensure!(
+            format!("{:x}", Sha256::digest(&data)) == id,
+            "Damaged book copy. Add the original EPUB again to restore it."
+        );
+        Ok(data)
     }
     pub fn import(&self, file: &Path) -> Result<()> {
         let b = epub::parse(file)?;
@@ -197,6 +232,13 @@ impl Library {
     }
     // One-way migration. Build beside the destination, publish only after all copies succeed.
     pub fn copy_from(source: &Path, destination: &Path) -> Result<()> {
+        Self::copy_progress(source, destination, |_, _| {})
+    }
+    pub fn copy_progress(
+        source: &Path,
+        destination: &Path,
+        progress: impl Fn(usize, usize),
+    ) -> Result<()> {
         ensure!(
             !destination.exists(),
             "The experimental library already exists"
@@ -206,10 +248,31 @@ impl Library {
             OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
         db.execute_batch("BEGIN")?;
+        let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
         ensure!(
-            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 3,
-            "Expected an Electron v3 database"
+            (1..=3).contains(&version),
+            "Unsupported Electron library version"
         );
+        verify(&db)?;
+        let ids = db
+            .prepare("SELECT id FROM books")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut needed = 64 * 1024 * 1024 + source.join("library.sqlite").metadata()?.len() * 2;
+        for id in &ids {
+            needed += epub::path(source, id)?
+                .metadata()
+                .context("A book copy is missing. Repair it in Electron and retry.")?
+                .len()
+                + 512 * 1024;
+        }
+        ensure!(
+            fs2::available_space(destination.parent().context("Missing destination folder")?)?
+                >= needed,
+            "Free at least {} MiB before retrying.",
+            needed / 1048576 + 1
+        );
+        progress(0, ids.len());
         let stage = destination.with_extension(uuid::Uuid::new_v4().to_string());
         let result = (|| -> Result<()> {
             let mut lab = Self::open(stage.clone())?;
@@ -217,12 +280,29 @@ impl Library {
                 "SELECT id,title,author,added,lastOpened,location FROM books ORDER BY added,id",
             )?;
             let mut rows = books.query([])?;
+            let mut completed = 0;
             while let Some(r) = rows.next()? {
                 let id: String = r.get(0)?;
                 let file = epub::path(source, &id)?;
-                let b = epub::parse(&file)?;
+                let b = epub::parse(&file).with_context(|| {
+                    format!(
+                        "Could not import book {}. Check it in Electron.",
+                        completed + 1
+                    )
+                })?;
                 ensure!(b.id == id, "Book hash mismatch");
                 epub::store(&stage, &b)?;
+                ensure!(
+                    lab.root
+                        .join("books")
+                        .join(format!("{id}.epub"))
+                        .metadata()?
+                        .len()
+                        == b.bytes.len() as u64,
+                    "Incomplete copy"
+                );
+                completed += 1;
+                progress(completed, ids.len());
                 let marks = db
                     .prepare("SELECT cfi FROM bookmarks WHERE book_id=? ORDER BY ordinal")?
                     .query_map([&id], |m| m.get::<_, String>(0))?
@@ -233,21 +313,40 @@ impl Library {
                     params![id, entry.to_string(), b.cover],
                 )?;
             }
-            let mut notes=db.prepare("SELECT id,book_id,cfi,json_object('id',id,'bookId',book_id,'cfi',cfi,'text',text,'color',color,'note',note,'createdAt',created_at,'updatedAt',updated_at) FROM annotations ORDER BY created_at")?;
-            let mut rows = notes.query([])?;
-            while let Some(r) = rows.next()? {
-                lab.db.execute(
-                    "INSERT INTO notes VALUES(?,?,?,?)",
-                    params![
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?
-                    ],
-                )?;
+            if version == 3 {
+                let mut notes=db.prepare("SELECT id,book_id,cfi,json_object('id',id,'bookId',book_id,'cfi',cfi,'text',text,'color',color,'note',note,'createdAt',created_at,'updatedAt',updated_at) FROM annotations ORDER BY created_at")?;
+                let mut rows = notes.query([])?;
+                while let Some(r) = rows.next()? {
+                    lab.db.execute(
+                        "INSERT INTO notes VALUES(?,?,?,?)",
+                        params![
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?
+                        ],
+                    )?;
+                }
             }
-            if let Some(s)=db.query_row("SELECT json_object('theme',theme,'fontSize',font_size,'fontFamily',font_family,'lineHeight',line_height,'margin',margin,'readingWidth',reading_width,'layout',layout,'sidebarWidth',sidebar_width,'sidebarCollapsed',json(iif(sidebar_collapsed,'true','false'))) FROM preferences WHERE id=1",[],|r|r.get::<_,String>(0)).optional()?{
+            if version==1 {
+ if let Some((theme,size))=db.query_row("SELECT theme,font_size FROM preferences WHERE id=1",[],|r| Ok((r.get::<_,String>(0)?,r.get::<_,f64>(1)?))).optional()?{
+ let mut prefs:V=serde_json::from_str(include_str!("../../shared/reading-defaults.json"))?;
+ prefs["theme"]=json!(theme);prefs["fontSize"]=json!(size);
+ lab.run("prefs","",prefs)?;
+ }
+} else if let Some(s)=db.query_row("SELECT json_object('theme',theme,'fontSize',font_size,'fontFamily',font_family,'lineHeight',line_height,'margin',margin,'readingWidth',reading_width,'layout',layout,'sidebarWidth',sidebar_width,'sidebarCollapsed',json(iif(sidebar_collapsed,'true','false'))) FROM preferences WHERE id=1",[],|r|r.get::<_,String>(0)).optional()?{
  lab.run("prefs","",serde_json::from_str(&s)?)?;}
+            verify(&lab.db)?;
+            ensure!(completed == ids.len(), "Incomplete book transfer");
+            ensure!(
+                version < 3
+                    || db.query_row("SELECT count(*) FROM annotations", [], |r| r
+                        .get::<_, i64>(0))?
+                        == lab
+                            .db
+                            .query_row("SELECT count(*) FROM notes", [], |r| r.get::<_, i64>(0))?,
+                "Incomplete notes transfer"
+            );
             drop(lab);
             fs::rename(&stage, destination)?;
             Ok(())
@@ -289,6 +388,32 @@ mod tests {
         lab.run("remove", id, V::Null)?;
         assert!(source.exists());
         assert_eq!(lab.run("notes", id, V::Null)?, json!([]));
+        Ok(())
+    }
+    #[test]
+    fn safeguards() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().to_path_buf();
+        let mut lab = Library::open(root.clone())?;
+        let file = Path::new("../test-results/sample.epub");
+        lab.import(file)?;
+        let books = lab.run("list", "", V::Null)?;
+        let id = books[0]["id"].as_str().unwrap();
+        let copy = epub::path(&root, id)?;
+        fs::write(&copy, b"bad")?;
+        assert!(lab.read(id).is_err());
+        lab.import(file)?;
+        assert!(lab.read(id).is_ok());
+        fs::remove_file(&copy)?;
+        assert!(lab.read(id).is_err());
+        lab.import(file)?;
+        lab.db.execute_batch("PRAGMA user_version=0")?;
+        drop(lab);
+        let lab = Library::open(root.clone())?;
+        assert_eq!(fs::read_dir(root.join("backups"))?.count(), 1);
+        lab.db.execute_batch("PRAGMA user_version=99")?;
+        drop(lab);
+        assert!(Library::open(root).is_err());
         Ok(())
     }
     #[test]
