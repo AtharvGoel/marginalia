@@ -1,0 +1,62 @@
+const {native}=require('./compare.cjs');
+const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+const {expect}=require('@playwright/test');
+(async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'lab-restart-'));
+ let app;
+ try{
+  const file=path.join(root,'sample.epub');
+  await fs.copyFile('test-results/sample.epub',file);
+  app=await native(root);
+  let page=app.page;
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const read=async()=>{
+   await button('Read A Quiet Beginning').click();
+   await expect(page.locator('.loading')).toHaveCount(0);
+   await expect(page.locator('.epub-host')).toHaveAttribute('data-layout','paginated');
+  };
+  await read();
+  await fs.unlink(file);
+  await page.frameLocator('iframe').first().locator('p').first().click({clickCount:3});
+  await button('Add note').click();
+  await page.getByLabel('Your note').fill('First draft');
+  await button('Save note').click();
+  await expect(page.locator('.marginalia-note')).toBeVisible();
+  await button('Notes').click();
+  await button('Edit annotation').click();
+  await button('Edit note').click();
+  await page.getByLabel('Your note').fill('Second draft');
+  await button('Save note').click();
+  await expect(page.locator('.annotation-preview')).toContainText('Second draft');
+  await button('Search').click();
+  await page.getByLabel('Search within book').fill('story continues');
+  await button('Find').click();
+  await page.locator('.search-result').click();
+  await expect(page.frameLocator('iframe').first().locator('#note')).toBeInViewport();
+  await expect(page.locator('.loading')).toHaveCount(0);
+  await page.getByLabel('Reading theme',{exact:true}).selectOption('dark');
+  await expect.poll(()=>page.evaluate(async()=>(await window.reader.getPreferences()).theme)).toBe('dark');
+  await button('＋ Bookmark').click();
+  const current=()=>page.evaluate(async()=>(await window.reader.list())[0]);
+  await expect.poll(async()=>(await current()).bookmarks).toHaveLength(1);
+  const book=await current();
+  await app.close();app=null;
+  app=await native(root);page=app.page;
+  await read();
+  await expect(page.locator('.app')).toHaveClass('app dark');
+  await expect(page.frameLocator('iframe').first().locator('#note')).toBeInViewport();
+  expect((await current()).location).toBe(book.location);
+  expect((await current()).bookmarks).toEqual(book.bookmarks);
+  await button('Notes').click();
+  await expect(page.locator('.annotation-preview')).toContainText('Second draft');
+  await button('Go to passage').click();
+  await expect(page.locator('.marginalia-note')).toBeVisible();
+  await button('Edit annotation').click();
+  await button('Delete note').click();
+  await expect(page.locator('.annotation-card')).toHaveCount(0);
+  console.log('PASS search, note-only edit/delete, theme, location and bookmark across process restart');
+ }finally{
+  await app?.close();
+  await fs.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});
