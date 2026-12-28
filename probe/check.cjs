@@ -2,6 +2,7 @@ const {chromium,expect}=require('@playwright/test');
 const {spawn}=require('node:child_process');
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const native=process.argv.includes('--native');
 const tauri=process.argv.includes('--tauri');
 (async()=>{
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'marginalia-webview-'));
@@ -9,9 +10,10 @@ const tauri=process.argv.includes('--tauri');
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const {port}=server.address();
  await new Promise(resolve=>server.close(resolve));
- const child=spawn(tauri?'probe/target/debug/marginalia-probe.exe':'powershell.exe',
-  tauri?[]:['-NoProfile','-STA','-Command',await fs.readFile('probe/host.ps1','utf8').then(s=>s.replace('$PSScriptRoot',"(Resolve-Path 'probe').Path"))],
-  {windowsHide:true,stdio:'inherit',env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
+ if(native)await fs.copyFile('test-results/sample.epub',path.join(profile,'sample.epub'));
+ const child=spawn(native?'probe/target/release/marginalia-lab.exe':tauri?'probe/target/debug/marginalia-probe.exe':'powershell.exe',
+  (native||tauri)?[]:['-NoProfile','-STA','-Command',await fs.readFile('probe/host.ps1','utf8').then(s=>s.replace('$PSScriptRoot',"(Resolve-Path 'probe').Path"))],
+  {windowsHide:true,stdio:'inherit',env:{...process.env,MARGINALIA_LAB_TEST:profile,MARGINALIA_LAB_PORT:String(port),WEBVIEW2_USER_DATA_FOLDER:profile,
    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port}});
  let browser,page;
  try {
@@ -51,6 +53,15 @@ const tauri=process.argv.includes('--tauri');
   expect(await page.evaluate(()=>!!window.compromised)).toBe(false);
   await expect.poll(position).toMatch(/^epubcfi/);
   const initial=await position();
+  if(native){
+   await page.getByRole('button',{name:'＋ Bookmark',exact:true}).click();
+   await expect.poll(()=>page.evaluate(async()=>(await window.reader.list())[0].bookmarks)).toContain(initial);
+   await page.keyboard.press('F11');
+   await expect.poll(()=>page.evaluate(()=>window.reader.getFullscreen())).toBe(true);
+   await page.keyboard.press('Escape');
+   await expect.poll(()=>page.evaluate(()=>window.reader.getFullscreen())).toBe(false);
+   await expect(page.locator('.loading')).toHaveCount(0);
+  }
   await button('Next →').click();
   await expect.poll(position).not.toBe(initial);
   const pageTwo=await position();
@@ -85,6 +96,7 @@ const tauri=process.argv.includes('--tauri');
   await expect(chapter).toHaveAttribute('aria-current','location');
   await expect.poll(position).not.toBe(initial);
   const saved=await position();
+  if(native)await expect.poll(()=>page.evaluate(async()=>(await window.reader.list())[0].bookmarks)).toContain(initial);
   await page.reload();
   await read();
   await expect(chapter).toHaveAttribute('aria-current','location');

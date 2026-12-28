@@ -1,0 +1,17 @@
+{
+  "productName": "Marginalia Lab",
+  "version": "0.5.0",
+  "identifier": "com.atharvgoel.marginalialab",
+  "build": {
+    "frontendDist": "../test-results/native"
+  },
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "../branding/icon.ico"
+    ]
+  }
+}

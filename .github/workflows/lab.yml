@@ -1,0 +1,32 @@
+name: Marginalia Lab
+on:
+  push:
+    branches: [experiment/tauri]
+    paths: ['native/**', 'src/**', 'probe/check.cjs', '.github/workflows/lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\probe\target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node native/prepare.cjs
+      - run: node native/fixture.cjs
+      - run: cargo test --release --locked --manifest-path native/Cargo.toml --lib
+      - run: cargo build --release --locked --manifest-path native/Cargo.toml
+      - run: node probe/check.cjs --native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-visual-checks
+          path: test-results/*.png
