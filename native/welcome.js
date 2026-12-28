@@ -17,6 +17,7 @@ async function start(action){
    },350);
   }
   if(await invoke('initialize',{action})){
+   window.marginaliaFonts=await invoke('extra_fonts');
    root.replaceChildren();
    await import('./reader-entry');
   }else if(action!=='later')welcome();

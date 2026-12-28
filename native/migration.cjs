@@ -51,7 +51,10 @@ const {DatabaseSync,backup}=require('node:sqlite');
     await expect(page.locator('.epub-host')).toHaveAttribute('data-layout',/paginated|scroll/,{timeout:25000});
     await expect(page.locator('iframe').first()).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
-   }catch{failed++;console.log('Failed to render sample',i+1)}
+   }catch(e){
+    failed++;console.log('Failed to render sample',i+1,e.message.slice(0,100));
+    if(process.argv.includes('--diagnose'))break;
+   }
    await page.reload();
    await expect(page.locator('.book-title')).toHaveCount(ids.length);
   }

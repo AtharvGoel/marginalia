@@ -217,7 +217,10 @@ impl Library {
                 ensure!(
                     matches!(text(&v, "theme")?, "light" | "sepia" | "dark")
                         && matches!(text(&v, "layout")?, "scroll" | "paginated")
-                        && matches!(text(&v, "fontFamily")?, "book" | "serif" | "sans" | "mono")
+                        && matches!(
+                            text(&v, "fontFamily")?,
+                            "book" | "serif" | "sans" | "mono" | "Lora" | "Literata"
+                        )
                         && v["sidebarCollapsed"].is_boolean(),
                     "Invalid preferences"
                 );

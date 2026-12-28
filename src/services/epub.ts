@@ -5,7 +5,7 @@ import type { Annotation,Chapter,Entry,Match,PassageSelection,Preferences } from
 export const palettes={
  light:{background:'#fffdf8',color:'#292d28'},sepia:{background:'#f2e6cc',color:'#453b2d'},dark:{background:'#222923',color:'#e4e8df'},
 };
-const fonts={serif:'Georgia, "Times New Roman", serif',sans:'"Segoe UI", Arial, sans-serif',mono:'Consolas, "Courier New", monospace'};
+const fonts={Lora:'Lora, Georgia, serif',Literata:'Literata, Georgia, serif',serif:'Georgia, "Times New Roman", serif',sans:'"Segoe UI", Arial, sans-serif',mono:'Consolas, "Courier New", monospace'};
 const flatten=(items:Chapter[],depth=0):Chapter[]=>items.flatMap(item=>[{...item,depth},...flatten(item.subitems||[],depth+1)]);
 // Clean body structure before serializing a section so saved CFIs resolve against
 // the same tree when annotations attach. Keep the resource base until display.
@@ -80,7 +80,7 @@ export class EpubSession{
    ? bytes.buffer : bytes.slice().buffer;
   const book=ePub(data);
   book.spine.hooks.content.register((document:Document)=>sanitizeDocument(document,true));
-  this.book=book;this.host=host;this.lastCfi=entry.location;this.preferences=preferences;
+  this.book=book;this.host=host;this.lastCfi=entry.location||undefined;this.preferences=preferences;
   host.addEventListener('wheel',this.activate,{capture:true,passive:true});
   host.addEventListener('pointerdown',this.activate,true);
   await book.ready;
@@ -151,6 +151,14 @@ export class EpubSession{
    content.document.addEventListener('keydown',this.activate,true);
    content.document.addEventListener('keydown',event=>{if(event.altKey&&event.key.toLowerCase()==='m'){event.preventDefault();this.callbacks.key('annotation-menu');}if((event.key==='F11'||event.key==='Escape')&&!event.repeat){event.preventDefault();this.callbacks.key(event.key);}},true);
    sanitizeDocument(content.document);
+   if(p.fontFamily==='Lora'||p.fontFamily==='Literata'){
+    const src=window.marginaliaFonts?.[p.fontFamily];
+    if(src){
+     const face=new FontFace(p.fontFamily,'url('+src+')',{weight:p.fontFamily==='Lora'?'400 700':'200 900'});
+     content.document.fonts.add(face);
+     return face.load().catch(()=>undefined);
+    }
+   }
   });
   r.on('selected',(cfi:string,content:Contents)=>{
    if(this.disposed||this.rendition!==r)return;

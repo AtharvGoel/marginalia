@@ -112,9 +112,43 @@ async fn initialize(
     state.busy.store(false, Ordering::SeqCst);
     result?
 }
+#[tauri::command]
+fn extra_fonts() -> serde_json::Value {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let mut result = serde_json::json!({});
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for (font, hash) in [
+                (
+                    "Lora",
+                    "822A6621CCBE8D97D20AC88C1C41F5615C9C2C202EAA75F272CD452AAC6475A7",
+                ),
+                (
+                    "Literata",
+                    "B41138C9373112F32ABB589CC22E8674B06ED4048B0C513BE922BDD26F274440",
+                ),
+            ] {
+                let path = dir.join("Fonts").join(format!("{font}.ttf"));
+                if path.metadata().is_ok_and(|x| x.len() < 1024 * 1024) {
+                    if let Ok(data) = std::fs::read(path) {
+                        if format!("{:X}", Sha256::digest(&data)) == hash {
+                            result[font] = Value::String(format!(
+                                "data:font/ttf;base64,{}",
+                                STANDARD.encode(data)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    result
+}
 fn main() {
     let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            extra_fonts,
             library,
             read_book,
             fullscreen,

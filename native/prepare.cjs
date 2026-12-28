@@ -4,7 +4,7 @@ fs.cpSync('dist',out,{recursive:true});
 const template=fs.readFileSync('dist/index.html','utf8');
 const entry=template.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
 if(!entry)throw Error('Missing Vite entry');
-const html=template.replace("connect-src 'self' ws://127.0.0.1:5173","connect-src 'self' ipc: http://ipc.localhost")
+const html=template.replace("style-src 'self'","style-src 'self' blob:").replace("connect-src 'self' ws://127.0.0.1:5173","connect-src 'self' ipc: http://ipc.localhost")
  .replace('<title>Marginalia</title>','<title>Marginalia</title><script src="./lab.js"></script>')
  .replace(entry,'./welcome.js');
 fs.writeFileSync(out+'/welcome.js',fs.readFileSync('native/welcome.js','utf8').replace('./reader-entry',entry));
