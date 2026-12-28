@@ -7,15 +7,21 @@
   "main": "electron/main.cjs",
   "scripts": {
     "perf": "node tests/performance.cjs",
-    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron . --dev\"",
+    "dev": "node native/build.cjs dev",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
-    "start": "electron .",
+    "start": "node native/build.cjs start",
     "test": "node --test tests/storage.test.cjs tests/database.test.cjs tests/library-service.test.cjs tests/metadata.test.cjs tests/preferences.test.cjs tests/identity.test.cjs tests/annotations.test.cjs",
-    "dist": "npm run build && electron-builder --win nsis --x64",
-    "test:desktop": "node tests/desktop.cjs && node tests/bookshelf.cjs && node tests/comfort.cjs && node tests/branding.cjs && node tests/annotations.cjs && node tests/import-compatibility.cjs",
-    "test:installer": "node tests/installer.cjs",
-    "postdist": "pwsh.exe -NoProfile -NonInteractive -File scripts/clean-release.ps1"
+    "dist": "node native/build.cjs dist",
+    "test:desktop": "npm run test:native",
+    "test:installer": "pwsh.exe -NoProfile -NonInteractive -File native/package.ps1 -Validate",
+    "electron:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron . --dev\"",
+    "electron:start": "electron .",
+    "electron:dist": "npm run build && electron-builder --win nsis --x64",
+    "test:native": "node native/build.cjs check",
+    "test:setup": "pwsh.exe -NoProfile -NonInteractive -File native/package.ps1 -Validate",
+    "electron:test:desktop": "node tests/desktop.cjs && node tests/bookshelf.cjs && node tests/comfort.cjs && node tests/branding.cjs && node tests/annotations.cjs && node tests/import-compatibility.cjs",
+    "electron:test:installer": "node tests/installer.cjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
@@ -73,7 +79,9 @@
   "overrides": {
     "minimatch": "^11.0.8",
     "tar": "^8.0.2",
-    "app-builder-lib": {"semver": "^7.8.6"},
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
     "@xmldom/xmldom": "0.9.12"
   },
   "engines": {

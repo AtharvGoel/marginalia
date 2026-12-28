@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Package Marginalia for Windows
 on:
   workflow_dispatch:
   push:
@@ -6,67 +6,53 @@ on:
 permissions:
   contents: read
 jobs:
+  tests:
+    uses: ./.github/workflows/lab.yml
   package:
+    needs: tests
     runs-on: windows-latest
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Require a matching stable version tag
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Require an approved main commit and matching stable version
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") {
-            throw "Expected tag v$version matching package.json"
-          }
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: npm run test:desktop
-      - name: Build isolated baseline installer
-        run: npx electron-builder --config tests/installer-builder.cjs --win nsis --x64 --publish never
-        env:
-          EPUB_INSTALLER_TEST_VERSION: '0.3.0'
-      - name: Build isolated upgraded installer
-        run: npx electron-builder --config tests/installer-builder.cjs --win nsis --x64 --publish never
-        env:
-          EPUB_INSTALLER_TEST_VERSION: '0.3.1'
-      - run: npm run test:installer
-      - run: npm run dist -- --publish never
-      - name: Verify packaged reader
-        run: npm run test:desktop
-        env:
-          EPUB_TEST_EXECUTABLE: '${{ github.workspace }}\release\win-unpacked\Marginalia.exe'
-      - name: Prepare Windows download
+          $version = (Get-Content native/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") { throw 'Mismatched release tag' }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'Release commit must already be on main' }
+          'MARGINALIA_STABLE=1' >> $env:GITHUB_ENV
+      - run: npm ci --ignore-scripts
+      - name: Ensure NSIS is available
+        shell: pwsh
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          Copy-Item -LiteralPath "release/Marginalia Setup $version.exe" -Destination release/Marginalia-Setup-x64.exe
+          if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+      - run: npm run dist
+      - run: npm run test:setup
       - uses: actions/upload-artifact@v4
         with:
           name: Marginalia-Windows-x64
           path: release/Marginalia-Setup-x64.exe
           if-no-files-found: error
-
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref,'refs/tags/v')
     needs: package
-    runs-on: ubuntu-latest
     permissions:
       contents: write
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: Marginalia-Windows-x64
-      - name: Publish verified Windows installer
+      - name: Publish verified installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Marginalia-Setup-x64.exe \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            --title "Marginalia ${GITHUB_REF_NAME#v}" \
-            --notes "Download Marginalia-Setup-x64.exe below for Windows x64. The installer is unsigned."
+          gh release create "$GITHUB_REF_NAME" Marginalia-Setup-x64.exe --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Marginalia ${GITHUB_REF_NAME#v}" --notes "Download the unsigned Windows x64 installer below. Keep your previous library until you verify the copy."

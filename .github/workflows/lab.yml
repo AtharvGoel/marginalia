@@ -1,8 +1,10 @@
 name: Marginalia Lab
 on:
   push:
-    branches: [experiment/tauri]
-    paths: ['native/**', 'src/**', 'probe/check.cjs', '.github/workflows/lab.yml']
+    branches: [main, experiment/tauri]
+    paths: ['package*.json', 'native/**', 'shared/**', 'src/**', 'probe/check.cjs', '.github/workflows/lab.yml']
+  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +21,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=moderate
+      - run: npm test
       - run: npm run build
       - run: node native/prepare.cjs
       - run: node native/fixture.cjs
@@ -27,6 +31,11 @@ jobs:
       - run: node probe/check.cjs --native
       - run: node native/restart.cjs
       - run: node native/migration.cjs
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+      - run: npm run test:setup
       - uses: actions/upload-artifact@v4
         if: always()
         with:

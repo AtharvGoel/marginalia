@@ -2,6 +2,7 @@ param([switch]$Validate,[switch]$Stable,[switch]$OnlineFonts)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $nsis=(Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+if(!$nsis -and (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')){$nsis='C:\Program Files (x86)\NSIS\makensis.exe'}
 if(!$nsis){
  $nsis=Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Filter makensis.exe -Recurse | Sort-Object {$_.FullName.Length} | Select-Object -First 1 -ExpandProperty FullName
 }
