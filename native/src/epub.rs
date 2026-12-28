@@ -136,11 +136,26 @@ pub fn parse(file: &Path) -> Result<Book> {
             .to_string_lossy()
             .to_string()
     });
-    let mut author = field("creator").unwrap_or_else(|| "Unknown author".into());
-    if author.matches(',').count() == 1 {
-        let (last, first) = author.split_once(',').unwrap();
-        author = format!("{} {}", first.trim(), last.trim());
+    let mut authors = Vec::new();
+    let roles: std::collections::HashMap<_, _> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("meta") && n.attribute("property") == Some("role"))
+        .filter_map(|n| Some((n.attribute("refines")?.strip_prefix('#')?, n.text()?.trim())))
+        .collect();
+    for n in doc.descendants().filter(|n| n.has_tag_name("creator")) {
+        let role = n
+            .attribute(("http://www.idpf.org/2007/opf", "role"))
+            .or_else(|| n.attribute("id").and_then(|k| roles.get(k).copied()));
+        let s = n.text().unwrap_or("").trim();
+        if matches!(role, None | Some("aut")) && !s.is_empty() && !authors.contains(&s) {
+            authors.push(s)
+        }
     }
+    let author = if authors.is_empty() {
+        "Unknown author".into()
+    } else {
+        authors.join("; ")
+    };
     let cover_id = doc
         .descendants()
         .find(|n| n.has_tag_name("meta") && n.attribute("name") == Some("cover"))
@@ -156,16 +171,12 @@ pub fn parse(file: &Path) -> Result<Book> {
                 || cover_id.is_some() && n.attribute("id") == cover_id
         })
         .and_then(|n| n.attribute("href"))
-        .and_then(|href| {
-            let base = url::Url::parse("https://epub.invalid/")
-                .ok()?
-                .join(opf)
-                .ok()?;
-            let url = base.join(href).ok()?;
-            let name = percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
-                .decode_utf8()
-                .ok()?;
-            thumbnail(part(&mut a, &name, 12 * MB).ok()?).ok()
+        .and_then(|href| resolve_cover(&mut a, &base, href, 0))
+        .or_else(|| {
+            doc.descendants()
+                .find(|n| n.has_tag_name("reference") && n.attribute("type") == Some("cover"))
+                .and_then(|n| n.attribute("href"))
+                .and_then(|href| resolve_cover(&mut a, &base, href, 0))
         });
     Ok(Book {
         id: format!("{:x}", Sha256::digest(&bytes)),
@@ -204,5 +215,41 @@ mod tests {
         fs::write(&f, b"bad").unwrap();
         assert!(parse(&f).is_err());
         assert!(path(d.path(), "../x").is_err());
+    }
+}
+
+fn resolve_cover(a: &mut Archive, base: &url::Url, href: &str, depth: u8) -> Option<String> {
+    if depth > 2 || href.contains(':') || href.starts_with('/') || href.contains('\\') {
+        return None;
+    }
+    let url = base.join(href).ok()?;
+    let name = percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
+        .decode_utf8()
+        .ok()?;
+    let bytes = part(a, &name, 8 * MB).ok()?;
+    if image::guess_format(&bytes).is_ok() {
+        return thumbnail(bytes).ok();
+    }
+    let xml = String::from_utf8_lossy(&bytes);
+    let doc = roxmltree::Document::parse(&xml).ok()?;
+    let result = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("image") || n.has_tag_name("img"))
+        .take(4)
+        .find_map(|n| {
+            let src = n
+                .attributes()
+                .find(|attr| matches!(attr.name(), "src" | "href"))?;
+            resolve_cover(a, &url, src.value(), depth + 1)
+        });
+    result
+}
+#[cfg(test)]
+#[test]
+fn cover_formats() {
+    for style in ["epub2", "epub3", "wrapper"] {
+        let b = parse(Path::new(&format!("../test-results/{style}.epub"))).unwrap();
+        assert!(b.cover.unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(b.author, "Test, Reader");
     }
 }

@@ -295,7 +295,9 @@ mod tests {
     fn electron_copy() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("copy");
-        let source = Path::new("../test-results/electron-source");
+        let base = Path::new("../test-results");
+        let source = base.join(fs::read_to_string(base.join("source-name"))?);
+        let source = source.as_path();
         Library::copy_from(source, &root)?;
         assert!(Library::copy_from(source, &root).is_err());
         let mut lab = Library::open(root)?;
