@@ -1,38 +1,23 @@
-# Marginalia Lab for Windows x64
+# Marginalia for Windows
 
-A separate experimental application. Do not publish it through the Electron release workflow.
-It uses the existing React reader, EPUB.js, WebView2 and a Rust backend. It expects the Evergreen WebView2 runtime on the computer. The Lab installer is unsigned, per-user, and has a separate uninstall entry. Uninstalling preserves the library.
+The Tauri branch uses the existing React and EPUB.js reader with a Rust backend. See [setup instructions](../README.md) and [performance results](PERFORMANCE.md). Earlier Electron notes in docs/ describe the legacy backend.
 
-## Build and verify
+## Boundaries
 
-Use Node 22, Rust stable MSVC, Windows SDK and C++ Build Tools from the repository root in PowerShell. The output directory deliberately reuses the WebView2 probe build cache.
+The Tauri build prepares a separate frontend in test-results/native. The bridge exposes the desktop reader API, admits EPUBs through a native file chooser and returns binary book responses. Managed paths use checked SHA-256 identifiers. The backend checks archive sizes, relative package paths, required chapters, XML and thumbnail limits. The reader blocks embedded scripts. External searches accept text and construct a Google HTTPS URL. The automation build captures this URL in a test profile instead of sending selected text.
 
-```powershell
-$env:CARGO_TARGET_DIR="$PWD\probe\target"
-npm ci --ignore-scripts
-npm run build
-node native/prepare.cjs
-node native/fixture.cjs
-cargo test --locked --release --manifest-path native/Cargo.toml --lib
-cargo build --locked --release --manifest-path native/Cargo.toml
-node probe/check.cjs --native
-makensis native/installer.nsi
-```
+The ordinary preview uses %LOCALAPPDATA%\com.atharvgoel.marginalialab\Library. An existing early Lab library takes precedence. The stable build uses %LOCALAPPDATA%\MarginaliaTauri\Library. Neither replaces the Electron source at %APPDATA%\epub-reader. Use Preview for testing and keep important reading data in the original library until cutover. Preview-only edits do not transfer to the stable build automatically.
 
-Run `probe/target/release/marginalia-lab.exe` directly or use `test-results/Marginalia-Lab-Setup.exe`. Repeat frontend preparation and compilation after changes. The app embeds the frontend at compile time.
+Only Electron SQLite versions 1–3 are accepted. Copying is read-only at the source, with a disk-space check, book hashes, record checks and staged publication. Close Electron first. A missing book, corrupt database or insufficient disk space stops the copy and allows retry. A per-profile lock blocks simultaneous launches. SQLite snapshots in Library\backups precede schema upgrades. These snapshots exclude EPUB bytes. For a complete backup close the app and copy the entire Library folder. Recover by preserving the existing folder separately and restoring a known-good complete copy with the app closed.
 
-## Library isolation
+## Testing
 
-Normal launches start with an independent library under the Windows local application data directory in com.atharvgoel.marginalialab/Library. The experimental database uses its own SQLite schema. The only supported transfer is a one-way copy of an Electron schema 3 library. Close Electron first and allow enough space for a second copy of every book. To opt in, **before first normal launch** run:
+- Run `npm run test:native` to generate fixtures and test the Rust library, WebView2 rendering, restart and migration. Then run `node native/picker.cjs` on an interactive Windows desktop for the generated-book file picker test.
+- `node native/migration.cjs --local-library` is an explicit local-only test. It creates a temporary SQLite snapshot and disposable book copies. It is excluded from CI. It does not change the primary library.
+- `npm run dist` rebuilds without the automation feature. `npm run test:setup` tests the installer in a separate validation directory and registry key. Add `-OnlineFonts` to the PowerShell validation command to exercise optional downloads.
+- `npm test`, `npm run electron:test:desktop`, `npm run electron:dev` and `npm run electron:start` retain the original Node and Electron workflows. Use the original checkout for shipping the legacy app.
+- The 1,000-record test exercises shelf listing and metadata lookup, not the memory cost of rendering 1,000 image covers.
 
-```powershell
-.\probe\target\release\marginalia-lab.exe --copy-electron
-```
+## Release
 
-The source is opened read-only and book hashes are verified. A failed copy leaves the destination unpublished. An existing Lab library prevents copying. There is no reverse sync. New annotations and reading progress stay in Lab. The automatic checks use disposable books and profiles. The test environment variables are only for the local test runner.
-
-See [benchmark results and reproduction steps](PERFORMANCE.md) for the comparison with Electron.
-
-## Scope
-
-The Tauri bridge implements the desktop reader interface. The existing renderer handles layout, search within the book, selection, highlights and note editing. Rust handles file selection, ZIP/XML inspection, thumbnails, hashed managed copies, SQLite, window controls and opening explicitly requested Google searches. The renderer receives book bytes through a binary response. File dialogs and web searches require manual review before a public release. Test complex/large books and external display scaling before considering migration.
+The native version lives in native/tauri.conf.json and native/Cargo.toml. Keep them and native/Cargo.lock aligned. The package.json version tracks the legacy Electron shell. Manual workflow runs produce preview artifacts only. Stable builds require a matching vMAJOR.MINOR.PATCH tag on a tested commit already reachable from main. Only after approval and merge should a maintainer create that tag. The workflow runs native tests, builds a non-automation installer, verifies installation under a disposable identity and uploads Marginalia-Setup-x64.exe. The README link remains stable. Signing and Store submission remain future work.
